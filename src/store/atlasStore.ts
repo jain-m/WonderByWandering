@@ -20,6 +20,7 @@ import type { PathType, AnswerResult } from '../generation/mockGenerator';
 
 export type NodeState = 'idle' | 'loading' | 'error' | 'resolved';
 export type UiMode = 'compass' | 'exploring';
+export type AtlasNodeType = 'exploration' | 'model-plan' | 'unified-plan';
 
 export interface Session {
   sessionId: string;
@@ -28,6 +29,7 @@ export interface Session {
   pathSuggestions: string[];
   demoMode: boolean;
   createdAt: number;
+  personaId?: string;
 }
 
 export interface AtlasNodeData {
@@ -38,6 +40,8 @@ export interface AtlasNodeData {
   sourceText: string;
   isNew?: boolean; // for spawn animation
   spawnIndex?: number; // sibling index for stagger animation
+  nodeType?: AtlasNodeType;
+  personaId?: string;
   [key: string]: unknown; // React Flow requires this
 }
 

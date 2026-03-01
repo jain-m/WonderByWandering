@@ -8,9 +8,10 @@ import { Handle, Position, type NodeProps, type Node, type Edge } from '@xyflow/
 import { useAtlasStore } from '../../store/atlasStore';
 import type { AtlasNodeData } from '../../store/atlasStore';
 import type { PathType, BranchType } from '../../generation/mockGenerator';
-import { generateAnswer, generateBranches } from '../../generation';
+import { generateAnswer, generateBranches, generateModelPlan } from '../../generation';
 import { startGeneration, markResolved, markError } from '../../utils/nodeStates';
 import { DURATION } from '../../utils/motion';
+import { PERSONAS } from '../../generation/personas';
 import styles from './AtlasCard.module.css';
 import '../AtlasConnector/AtlasConnector.css';
 
@@ -43,7 +44,6 @@ const PATH_LABELS: Record<PathType, string> = {
 type AtlasCardNode = Node<AtlasNodeData>;
 
 const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
-  // Granular selectors — only re-render when THIS node's relevant state changes
   const nodeState = useAtlasStore((s) => s.nodeStates[id] || 'idle');
   const isAnswerVisible = useAtlasStore((s) => s.answerVisibility[id] || false);
   const activeNodeId = useAtlasStore((s) => s.activeNodeId);
@@ -62,8 +62,9 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
 
   const isActive = activeNodeId === id;
   const accentColor = PATH_COLORS[data.pathType];
+  const nodeType = data.nodeType || 'exploration';
+  const persona = data.personaId ? PERSONAS[data.personaId] : undefined;
 
-  // Clear isNew flag after spawn animation completes (prevents re-trigger on viewport changes)
   useEffect(() => {
     if (data.isNew) {
       const staggerDelay = (data.spawnIndex ?? 0) * DURATION.SIBLING_STAGGER;
@@ -75,18 +76,13 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
     }
   }, [data.isNew, data.spawnIndex, id, updateNodeData]);
 
-  // Check if this node is on the active thread (root -> activeNodeId path)
   const isOnActiveThread = useMemo(() => {
     if (!activeNodeId) return false;
     if (id === activeNodeId) return true;
-
-    // Build parent map: childId -> parentId
     const parentOf = new Map<string, string>();
     for (const edge of edges) {
       parentOf.set(edge.target, edge.source);
     }
-
-    // Walk from activeNodeId to root, collecting node IDs
     let current = activeNodeId;
     while (current) {
       if (current === id) return true;
@@ -95,35 +91,12 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
     return false;
   }, [edges, activeNodeId, id]);
 
-  // Check if this node has children (is non-leaf)
   const hasChildren = useMemo(() => {
     return edges.some((e) => e.source === id);
   }, [edges, id]);
 
-  // Build summary data when this branch is collapsed
-  const branchSummary = useMemo(() => {
-    if (!isCollapsed) return null;
-    const state = useAtlasStore.getState();
-    const collapsed = state.collapsedBranches[id];
-    if (!collapsed) return null;
-
-    const hiddenNodes = state.nodes.filter((n) =>
-      collapsed.hiddenNodeIds.includes(n.id)
-    );
-    const answeredNodes = hiddenNodes.filter((n) => n.data.answer);
-    const bullets = answeredNodes
-      .map((n) => n.data.answer!.summary)
-      .slice(0, 3); // max 3 key summaries
-
-    return {
-      nodeCount: hiddenNodes.length,
-      answeredCount: answeredNodes.length,
-      bullets,
-    };
-  }, [isCollapsed, id]);
-
   const handleShowAnswer = useCallback(async () => {
-    if (!startGeneration(id)) return; // prevents duplicate calls
+    if (!startGeneration(id)) return;
     clearStreamingText(id);
 
     try {
@@ -132,15 +105,14 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
         context: data.context,
         pathType: data.pathType,
         sourceText: data.sourceText,
+        personaId: data.personaId,
       }, (delta) => {
         appendStreamingText(id, delta);
       });
 
-      // Store answer in node data
       updateNodeData(id, { answer: result });
       clearStreamingText(id);
       markResolved(id);
-      // Make answer visible — read lazily to avoid subscribing to entire answerVisibility
       if (!useAtlasStore.getState().answerVisibility[id]) {
         toggleAnswer(id);
       }
@@ -158,16 +130,15 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
         answer: data.answer,
         pathType: data.pathType,
         sourceText: data.sourceText,
+        personaId: data.personaId,
       }, branchType);
 
-      // Read nodes lazily — no subscription needed for one-shot position lookup
       const currentNode = useAtlasStore.getState().nodes.find((n) => n.id === id);
       const parentX = currentNode?.position?.x ?? 0;
       const parentY = currentNode?.position?.y ?? 0;
 
-      // Position children below parent with even spacing
       const childCount = branches.length;
-      const spacing = 300;
+      const spacing = 320;
       const yOffset = 300;
       const startX = parentX - ((childCount - 1) * spacing) / 2;
 
@@ -182,6 +153,8 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
           sourceText: data.sourceText,
           isNew: true,
           spawnIndex: index,
+          personaId: data.personaId,
+          nodeType: 'exploration',
         },
       }));
 
@@ -203,7 +176,53 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
     }
   }, [id, data, addNodes, addEdges, setActiveNode]);
 
-  // Determine card CSS classes
+  const handleCreatePlan = useCallback(async () => {
+    if (!data.answer || !data.personaId) return;
+    if (!startGeneration(id)) return;
+
+    try {
+      const planContent = `${data.question}\n\n${data.answer.summary}\n${data.answer.bullets.join('\n')}`;
+      const result = await generateModelPlan(planContent, data.personaId);
+
+      const currentNode = useAtlasStore.getState().nodes.find((n) => n.id === id);
+      const parentX = currentNode?.position?.x ?? 0;
+      const parentY = currentNode?.position?.y ?? 0;
+
+      const newNode: Node<AtlasNodeData> = {
+        id: `plan-${Date.now()}`,
+        type: 'atlasCard',
+        position: { x: parentX + 400, y: parentY },
+        data: {
+          question: `Plan: ${PERSONAS[data.personaId].name}`,
+          answer: result,
+          pathType: data.pathType,
+          sourceText: data.sourceText,
+          personaId: data.personaId,
+          nodeType: 'model-plan',
+          isNew: true,
+        },
+      };
+
+      const newEdge: Edge = {
+        id: `edge-${id}-${newNode.id}`,
+        source: id,
+        target: newNode.id,
+        type: 'atlasConnector',
+        label: 'leads to plan',
+      };
+
+      addNodes([newNode]);
+      addEdges([newEdge]);
+      setActiveNode(newNode.id);
+      markResolved(id);
+      useAtlasStore.getState().setNodeState(newNode.id, 'resolved');
+      useAtlasStore.getState().toggleAnswer(newNode.id);
+    } catch (error) {
+      console.error('Failed to generate plan:', error);
+      markError(id);
+    }
+  }, [id, data, addNodes, addEdges, setActiveNode]);
+
   const cardClasses = [
     styles.card,
     isActive && styles.cardActive,
@@ -211,41 +230,33 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
     data.isNew && styles.cardSpawn,
     nodeState === 'loading' && styles.loadingState,
     nodeState === 'error' && styles.errorState,
+    nodeType === 'model-plan' && styles.cardModelPlan,
+    nodeType === 'unified-plan' && styles.cardUnifiedPlan,
   ]
     .filter(Boolean)
     .join(' ');
 
-  // Stagger animation delay based on spawnIndex
-  const spawnStyle = data.isNew
-    ? {
-      animationDelay: `${DURATION.CARD_FADE_DELAY + (data.spawnIndex ?? 0) * DURATION.SIBLING_STAGGER
-        }ms`,
-    }
-    : undefined;
-
   return (
-    <div className={cardClasses} style={spawnStyle}>
-      {/* Target Handle (top) */}
+    <div className={cardClasses} style={data.isNew ? {
+      animationDelay: `${DURATION.CARD_FADE_DELAY + (data.spawnIndex ?? 0) * DURATION.SIBLING_STAGGER}ms`,
+    } : undefined}>
       <Handle type="target" position={Position.Top} />
 
-      {/* 1. Path Badge */}
+      {persona && (
+        <div className={styles.personaBadge}>
+          {persona.name}
+        </div>
+      )}
+
       <div className={styles.pathBadge} style={{ backgroundColor: accentColor }}>
-        {PATH_LABELS[data.pathType]}
+        {nodeType === 'exploration' ? PATH_LABELS[data.pathType] : nodeType.replace('-', ' ').toUpperCase()}
       </div>
 
-      {/* 2. Question */}
       <h3 className={styles.question}>{data.question}</h3>
-
-      {/* 3. Context Line (optional) */}
       {data.context && <p className={styles.contextLine}>{data.context}</p>}
 
-      {/* 4. Show Answer Button / Spinner / Error */}
       {nodeState === 'idle' && (
-        <button
-          className={styles.showAnswerButton}
-          style={{ backgroundColor: accentColor }}
-          onClick={handleShowAnswer}
-        >
+        <button className={styles.showAnswerButton} style={{ backgroundColor: accentColor }} onClick={handleShowAnswer}>
           Show Answer
         </button>
       )}
@@ -253,10 +264,7 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
       {nodeState === 'loading' && (
         <div className={styles.streamingBody}>
           {streamingText ? (
-            <p className={styles.streamingText}>
-              {streamingText}
-              <span className={styles.streamingCursor} />
-            </p>
+            <p className={styles.streamingText}>{streamingText}<span className={styles.streamingCursor} /></p>
           ) : (
             <div className={styles.spinner} />
           )}
@@ -265,87 +273,36 @@ const AtlasCard: React.FC<NodeProps<AtlasCardNode>> = ({ id, data }) => {
 
       {nodeState === 'error' && (
         <>
-          <p className={styles.errorMessage}>Failed to load answer</p>
-          <button className={styles.retryButton} onClick={handleShowAnswer}>
-            Retry
-          </button>
+          <p className={styles.errorMessage}>Failed to load content</p>
+          <button className={styles.retryButton} onClick={handleShowAnswer}>Retry</button>
         </>
       )}
 
-      {/* 5. Answer Body + 6. Branch Footer — animated reveal */}
       {nodeState === 'resolved' && data.answer && (
-        <div
-          className={`${styles.answerReveal}${isAnswerVisible ? ` ${styles.answerVisible}` : ''}`}
-        >
+        <div className={`${styles.answerReveal}${isAnswerVisible ? ` ${styles.answerVisible}` : ''}`}>
           <div className={styles.answerRevealInner}>
             <div className={styles.answerBody}>
               <p className={styles.answerSummary}>{data.answer.summary}</p>
               <ul className={styles.answerBullets}>
-                {data.answer.bullets.map((bullet, index) => (
-                  <li key={index}>{bullet}</li>
-                ))}
+                {data.answer.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}
               </ul>
             </div>
-            <div className={styles.branchFooter}>
-              <button
-                className={styles.branchButton}
-                style={{ borderColor: accentColor, color: accentColor }}
-                onClick={() => handleBranch('question')}
-              >
-                Branch: Question
-              </button>
-              <button
-                className={styles.branchButton}
-                style={{ borderColor: accentColor, color: accentColor }}
-                onClick={() => handleBranch('answer')}
-              >
-                Branch: Answer
-              </button>
-            </div>
+
+            {nodeType === 'exploration' && (
+              <div className={styles.branchFooter}>
+                <button className={styles.branchButton} style={{ borderColor: accentColor, color: accentColor }} onClick={() => handleBranch('question')}>Branch: Q</button>
+                <button className={styles.branchButton} style={{ borderColor: accentColor, color: accentColor }} onClick={() => handleBranch('answer')}>Branch: A</button>
+                <button className={styles.createPlanButton} onClick={handleCreatePlan}>Create Plan</button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* 7. Summarize / Expand Branch Controls */}
-      {hasChildren && !isCollapsed && nodeState === 'resolved' && (
-        <button
-          className={styles.summarizeButton}
-          onClick={() => collapseBranch(id)}
-        >
-          Summarize Branch
-        </button>
-      )}
-
-      {isCollapsed && branchSummary && (
-        <div className={styles.branchSummary}>
-          <div className={styles.summaryHeader}>
-            {branchSummary.nodeCount} node{branchSummary.nodeCount !== 1 ? 's' : ''} ({branchSummary.answeredCount} answered)
-          </div>
-          {branchSummary.bullets.length > 0 && (
-            <ul className={styles.summaryBullets}>
-              {branchSummary.bullets.map((bullet, i) => (
-                <li key={i}>{bullet}</li>
-              ))}
-            </ul>
-          )}
-          <button
-            className={styles.expandButton}
-            onClick={() => expandBranch(id)}
-          >
-            Expand Branch
-          </button>
-        </div>
-      )}
-
-      {/* Source Handle (bottom) */}
       <Handle type="source" position={Position.Bottom} />
     </div>
   );
 };
-
-// ============================================================
-// Export with React.memo and nodeTypes registration
-// ============================================================
 
 export default React.memo(AtlasCard);
 

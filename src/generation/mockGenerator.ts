@@ -6,6 +6,8 @@
  * Used in demo mode and as fallback when Gemini API is unavailable.
  */
 
+import { PersonaId } from './personas';
+
 // ============================================================
 // Types (shared with GenerationProvider interface)
 // ============================================================
@@ -35,12 +37,15 @@ export interface NodeData {
   answer?: AnswerResult;
   pathType: PathType;
   sourceText: string;
+  personaId?: PersonaId;
 }
 
 export interface GenerationProvider {
-  generatePathQuestions(sourceText: string, pathType: PathType): Promise<PathQuestionResult>;
+  generatePathQuestions(sourceText: string, pathType: PathType, personaId?: PersonaId): Promise<PathQuestionResult>;
   generateAnswer(nodeData: NodeData, onChunk?: (delta: string) => void): Promise<AnswerResult>;
   generateBranches(nodeData: NodeData, branchType: BranchType): Promise<BranchResult>;
+  generateModelPlan(explorationContent: string, personaId: PersonaId): Promise<AnswerResult>;
+  generateUnifiedPlan(modelPlans: string[]): Promise<AnswerResult>;
 }
 
 export type BranchResult = BranchItem[];
@@ -307,12 +312,13 @@ function mockDelay(ms: number = 800): Promise<void> {
 
 export async function generatePathQuestions(
   sourceText: string,
-  pathType: PathType
+  pathType: PathType,
+  personaId?: PersonaId
 ): Promise<PathQuestionResult> {
   await mockDelay(600 + Math.random() * 400);
 
   const sets = PATH_QUESTION_SETS[pathType];
-  const index = simpleHash(sourceText) % sets.length;
+  const index = simpleHash(sourceText + (personaId || '')) % sets.length;
   return sets[index]!;
 }
 
@@ -321,7 +327,7 @@ export async function generateAnswer(
 ): Promise<AnswerResult> {
   await mockDelay(800 + Math.random() * 600);
 
-  const index = simpleHash(nodeData.question) % MOCK_ANSWERS.length;
+  const index = simpleHash(nodeData.question + (nodeData.personaId || '')) % MOCK_ANSWERS.length;
   return MOCK_ANSWERS[index]!;
 }
 
@@ -332,8 +338,38 @@ export async function generateBranches(
   await mockDelay(500 + Math.random() * 500);
 
   const pool = branchType === 'question' ? BRANCH_FROM_QUESTION : BRANCH_FROM_ANSWER;
-  const index = simpleHash(nodeData.question + branchType) % pool.length;
+  const index = simpleHash(nodeData.question + branchType + (nodeData.personaId || '')) % pool.length;
   return pool[index]!;
+}
+
+export async function generateModelPlan(
+  explorationContent: string,
+  personaId: PersonaId
+): Promise<AnswerResult> {
+  await mockDelay(1000 + Math.random() * 500);
+  return {
+    summary: `Mock ${personaId} Plan for: ${explorationContent.slice(0, 30)}...`,
+    bullets: [
+      `Specific action recommended by ${personaId}`,
+      `Integration with existing ${personaId} frameworks`,
+      `Outcome expected from this ${personaId}-driven approach`,
+    ]
+  };
+}
+
+export async function generateUnifiedPlan(
+  modelPlans: string[]
+): Promise<AnswerResult> {
+  await mockDelay(2000 + Math.random() * 1000);
+  return {
+    summary: `Unified Strategic Plan (Synthesized from ${modelPlans.length} models)`,
+    bullets: [
+      "Master objective and overarching vision",
+      "Phased implementation strategy across all domains",
+      "Resource allocation and risk mitigation masterplan",
+      "Unified success metrics and feedback loops",
+    ]
+  };
 }
 
 // ============================================================
@@ -344,6 +380,8 @@ export const mockGenerator: GenerationProvider = {
   generatePathQuestions,
   generateAnswer,
   generateBranches,
+  generateModelPlan,
+  generateUnifiedPlan,
 };
 
 export default mockGenerator;

@@ -20,6 +20,7 @@ import type {
   BranchType,
   BranchResult,
 } from './mockGenerator';
+import { PersonaId } from './personas';
 
 // ============================================================
 // Lazy-loaded Gemini generator
@@ -107,10 +108,11 @@ async function withFallback<T>(
 export async function generatePathQuestions(
   sourceText: string,
   pathType: PathType,
+  personaId?: PersonaId,
 ): Promise<PathQuestionResult> {
   return withFallback(
-    (p) => p.generatePathQuestions(sourceText, pathType),
-    (p) => p.generatePathQuestions(sourceText, pathType),
+    (p) => p.generatePathQuestions(sourceText, pathType, personaId),
+    (p) => p.generatePathQuestions(sourceText, pathType, personaId),
   );
 }
 
@@ -134,3 +136,21 @@ export async function generateBranches(
   );
 }
 
+export async function generateModelPlan(
+  explorationContent: string,
+  personaId: PersonaId
+): Promise<AnswerResult> {
+  return withFallback(
+    (p) => p.generateModelPlan(explorationContent, personaId),
+    (p) => p.generateModelPlan(explorationContent, personaId),
+  );
+}
+
+export async function generateUnifiedPlan(
+  modelPlans: string[]
+): Promise<AnswerResult> {
+  return withFallback(
+    (p) => p.generateUnifiedPlan(modelPlans),
+    (p) => p.generateUnifiedPlan(modelPlans),
+  );
+}

@@ -14,6 +14,7 @@ import { generatePathQuestions } from '../../generation';
 import type { PathType } from '../../generation/mockGenerator';
 import type { Node, Edge } from '@xyflow/react';
 import type { AtlasNodeData } from '../../store/atlasStore';
+import { PERSONAS, PersonaId } from '../../generation/personas';
 import styles from './ConversationCompass.module.css';
 
 // ============================================================
@@ -95,6 +96,7 @@ export const ConversationCompass: React.FC = () => {
   const { fitView } = useReactFlow();
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedPersona, setSelectedPersona] = useState<PersonaId>('gemini');
 
   // Only render when in compass mode
   if (uiMode !== 'compass') {
@@ -117,8 +119,8 @@ export const ConversationCompass: React.FC = () => {
     setLoading(true);
 
     try {
-      // Get questions from mock generator
-      const result = await generatePathQuestions(session.sourceText, pathType);
+      // Get questions from generator with persona
+      const result = await generatePathQuestions(session.sourceText, pathType, selectedPersona);
 
       // Create root node ID
       const rootId = `node-${Date.now()}`;
@@ -135,6 +137,8 @@ export const ConversationCompass: React.FC = () => {
           context: 'Root question from ' + pathLabel,
           isNew: true,
           spawnIndex: 0,
+          personaId: selectedPersona,
+          nodeType: 'exploration',
         },
       };
 
@@ -157,6 +161,8 @@ export const ConversationCompass: React.FC = () => {
           sourceText: session.sourceText,
           isNew: true,
           spawnIndex: index + 1,
+          personaId: selectedPersona,
+          nodeType: 'exploration',
         },
       }));
 
@@ -190,6 +196,18 @@ export const ConversationCompass: React.FC = () => {
 
   return (
     <div className={styles.overlay}>
+      <div className={styles.personaSelector}>
+        {Object.values(PERSONAS).filter(p => p.id !== 'planner').map((persona) => (
+          <button
+            key={persona.id}
+            className={`${styles.personaButton} ${selectedPersona === persona.id ? styles.personaButtonActive : ''}`}
+            onClick={() => setSelectedPersona(persona.id)}
+          >
+            {persona.name}
+          </button>
+        ))}
+      </div>
+
       <div className={styles.container}>
         {/* Center card with source text */}
         <div className={styles.centerCard}>

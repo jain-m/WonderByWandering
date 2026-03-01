@@ -1,7 +1,60 @@
 /* AtlasCard Component Styles */
 
+/* Node Type Specific Styles */
+.cardExploration {
+  /* Default exploration style */
+}
+
+.cardModelPlan {
+  border-left: 4px solid var(--color-plan-accent, #4a90e2) !important;
+  background: linear-gradient(to right, rgba(74, 144, 226, 0.05), var(--atlas-card-bg)) !important;
+}
+
+.cardUnifiedPlan {
+  border: 2px solid var(--color-unified-accent, #f5a623) !important;
+  background: linear-gradient(135deg, rgba(245, 166, 35, 0.05), var(--atlas-card-bg)) !important;
+  box-shadow: 0 4px 20px rgba(245, 166, 35, 0.15) !important;
+}
+
+/* Persona Badge */
+.personaBadge {
+  position: absolute;
+  top: -10px;
+  right: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: #fff;
+  border: 1px solid var(--atlas-card-border);
+  color: var(--atlas-card-text-muted);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  z-index: 10;
+}
+
+/* Create Plan Button */
+.createPlanButton {
+  margin-top: var(--space-2);
+  padding: 6px 12px;
+  border-radius: var(--radius-button);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: white;
+  background-color: var(--color-plan-accent, #4a90e2);
+  border: none;
+  cursor: pointer;
+  align-self: flex-start;
+  transition: opacity 0.2s ease;
+}
+
+.createPlanButton:hover {
+  opacity: 0.9;
+}
+
 /* Base Card Container */
 .card {
+  position: relative;
   min-width: 280px;
   max-width: 400px;
   padding: var(--space-4);

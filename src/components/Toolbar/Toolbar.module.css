@@ -57,6 +57,18 @@
   background: rgba(74, 144, 217, 0.15);
 }
 
+.buttonPulse {
+  color: var(--color-unified-accent, #f5a623);
+  background: rgba(245, 166, 35, 0.1);
+  animation: pulse-synthesis 2s infinite ease-in-out;
+}
+
+@keyframes pulse-synthesis {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 166, 35, 0.4); }
+  70% { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(245, 166, 35, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 166, 35, 0); }
+}
+
 .divider {
   width: 1px;
   height: 20px;

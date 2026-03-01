@@ -16,9 +16,17 @@ import type {
   BranchType,
   BranchResult,
 } from './mockGenerator';
-import { buildPathQuestionsPrompt, buildAnswerPrompt, buildBranchPrompt, appendRetryInstruction } from './prompts';
+import {
+  buildPathQuestionsPrompt,
+  buildAnswerPrompt,
+  buildBranchPrompt,
+  buildModelPlanPrompt,
+  buildUnifiedPlanPrompt,
+  appendRetryInstruction,
+} from './prompts';
 import { validatePathQuestions, validateBranches } from './qualityGates';
 import { useAtlasStore } from '../store/atlasStore';
+import { PersonaId, PERSONAS } from './personas';
 
 // ============================================================
 // API Key Access
@@ -45,7 +53,7 @@ async function getApiKey(): Promise<string | null> {
 // Gemini API Helpers
 // ============================================================
 
-const MODEL_ID = 'gemini-2.5-flash';
+const MODEL_ID = 'gemini-2.0-flash'; // Updated to 2.0 as per latest standards
 const API_BASE = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_ID}`;
 const API_URL = `${API_BASE}:generateContent`;
 const STREAM_URL = `${API_BASE}:streamGenerateContent`;
@@ -236,9 +244,11 @@ const MAX_QUALITY_RETRIES = 2;
 async function generatePathQuestions(
   sourceText: string,
   pathType: PathType,
+  personaId?: PersonaId,
 ): Promise<PathQuestionResult> {
   const existingQuestions = useAtlasStore.getState().nodes.map(n => n.data.question);
-  let prompt = buildPathQuestionsPrompt(sourceText, pathType);
+  const persona = personaId ? PERSONAS[personaId] : undefined;
+  let prompt = buildPathQuestionsPrompt(sourceText, pathType, persona);
 
   for (let attempt = 0; attempt <= MAX_QUALITY_RETRIES; attempt++) {
     const text = await callGemini(prompt);
@@ -295,7 +305,8 @@ async function generateAnswer(
   nodeData: NodeData,
   onChunk?: (delta: string) => void,
 ): Promise<AnswerResult> {
-  const prompt = buildAnswerPrompt(nodeData.question, nodeData.sourceText);
+  const persona = nodeData.personaId ? PERSONAS[nodeData.personaId] : undefined;
+  const prompt = buildAnswerPrompt(nodeData.question, nodeData.sourceText, persona);
 
   if (onChunk) {
     // Streaming path
@@ -313,9 +324,10 @@ async function generateBranches(
   branchType: BranchType,
 ): Promise<BranchResult> {
   const existingQuestions = useAtlasStore.getState().nodes.map(n => n.data.question);
+  const persona = nodeData.personaId ? PERSONAS[nodeData.personaId] : undefined;
   const content =
     branchType === 'question' ? nodeData.question : (nodeData.answer?.summary || '');
-  let prompt = buildBranchPrompt(content, branchType, nodeData.sourceText);
+  let prompt = buildBranchPrompt(content, branchType, nodeData.sourceText, persona);
 
   for (let attempt = 0; attempt <= MAX_QUALITY_RETRIES; attempt++) {
     const text = await callGemini(prompt);
@@ -337,6 +349,30 @@ async function generateBranches(
   throw new Error('Quality gate loop exited unexpectedly');
 }
 
+async function generateModelPlan(
+  explorationContent: string,
+  personaId: PersonaId
+): Promise<AnswerResult> {
+  const persona = PERSONAS[personaId];
+  const prompt = buildModelPlanPrompt(explorationContent, persona);
+  const text = await callGemini(prompt);
+  return parseStreamedAnswer(text);
+}
+
+async function generateUnifiedPlan(
+  modelPlans: string[]
+): Promise<AnswerResult> {
+  const prompt = buildUnifiedPlanPrompt(modelPlans);
+  const text = await callGemini(prompt);
+
+  // Unified plan uses markdown headers, so we'll use a slightly more flexible parser
+  const lines = text.trim().split('\n').filter((l) => l.trim());
+  const summary = lines[0] || 'Unified Plan';
+  const bullets = lines.slice(1).map(l => l.trim().replace(/^[-*]\s+/, ''));
+
+  return { summary, bullets };
+}
+
 // ============================================================
 // Export
 // ============================================================
@@ -345,6 +381,8 @@ export const geminiGenerator: GenerationProvider = {
   generatePathQuestions,
   generateAnswer,
   generateBranches,
+  generateModelPlan,
+  generateUnifiedPlan,
 };
 
 export default geminiGenerator;
